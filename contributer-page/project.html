@@ -91,6 +91,18 @@
         .modal-close { position: absolute; top: 18px; right: 18px; background: #f1f5f9; border-radius: 50%; width: 32px; height: 32px; border: none; cursor: pointer; color: #64748b; display: flex; align-items: center; justify-content: center; }
         
         .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 12px; margin-top: 15px; }
+        .gallery-modal-box { max-width: 760px; color: #0f172a; }
+        .gallery-modal-box .modal-title { color: #111827; }
+        .gallery-modal-box .modal-sub { color: #64748b; }
+        .proof-type-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 18px 0; border: 0; padding: 0; }
+        .proof-type-option { position: relative; }
+        .proof-type-option input { position: absolute; opacity: 0; pointer-events: none; }
+        .proof-type-option label { min-height: 58px; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 1px solid #e2e8f0; border-radius: 14px; color: #475569; background: #f8fafc; cursor: pointer; font-size: 13px; font-weight: 700; transition: .2s ease; }
+        .proof-type-option label i { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 11px; background: #e2e8f0; color: #64748b; font-size: 15px; }
+        .proof-type-option input:checked + label { border-color: #3b82f6; background: #eff6ff; color: #1d4ed8; box-shadow: 0 4px 12px rgba(37,99,235,.1); }
+        .proof-type-option input:checked + label i { background: #dbeafe; color: #2563eb; }
+        .gallery-category-heading { display: flex; justify-content: space-between; align-items: center; margin: 20px 0 0; color: #334155; font-size: 13px; font-weight: 700; }
+        .gallery-count { color: #64748b; font-size: 11px; font-weight: 600; }
         .gallery-img { width: 100%; height: 110px; object-fit: cover; border-radius: 8px; cursor: pointer; border: 1px solid #e2e8f0; transition: transform 0.2s; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
         .gallery-img:hover { transform: scale(1.05); box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
         
@@ -231,12 +243,26 @@
 
     <!-- GALLERY MODAL -->
     <div class="modal-overlay" id="gallery-modal">
-        <div class="modal-box">
+        <div class="modal-box gallery-modal-box">
             <button class="modal-close" onclick="closeGalleryModal()"><i class="fa-solid fa-xmark"></i></button>
-            <h3 style="margin:0 0 5px 0; font-size:18px;">Expense Documents</h3>
-            <p style="color:#64748b; font-size:13px; margin:0;">Click on any image to view it full screen</p>
+            <h3 class="modal-title" id="gallery-expense-title" style="margin:0 0 5px 0; font-size:18px;">Expense Documents</h3>
+            <p class="modal-sub" style="font-size:13px; margin:0;">View invoice and delivery pictures</p>
+            <fieldset class="proof-type-switch" aria-label="Picture type">
+                <div class="proof-type-option">
+                    <input type="radio" name="gallery-proof-type" id="proof-type-invoice" value="invoice" checked>
+                    <label for="proof-type-invoice"><i class="fa-solid fa-receipt"></i><span>Payment proof</span></label>
+                </div>
+                <div class="proof-type-option">
+                    <input type="radio" name="gallery-proof-type" id="proof-type-delivery" value="delivery">
+                    <label for="proof-type-delivery"><i class="fa-solid fa-truck-fast"></i><span>Delivery picture</span></label>
+                </div>
+            </fieldset>
+            <div class="gallery-category-heading">
+                <span id="gallery-category-title">Payment proof</span>
+                <span class="gallery-count" id="gallery-count">0 documents</span>
+            </div>
             <div class="gallery-grid" id="gallery-grid"></div>
-            <p id="gallery-empty" style="display: none; color: #64748b; font-size: 13px; text-align: center; padding: 20px; background: #f8fafc; border-radius: 8px; border: 1px dashed #cbd5e1; margin-top: 15px;">No documents found.</p>
+            <p id="gallery-empty" style="display: none; color: #64748b; font-size: 13px; text-align: center; padding: 30px; background: #f8fafc; border-radius: 8px; border: 1px dashed #cbd5e1; margin-top: 15px;">No documents uploaded in this category yet.</p>
         </div>
     </div>
 
@@ -390,7 +416,10 @@ let visibleContribCount = getPageSize();
                 const badge = isOffline ? `<span class="badge-offline">Offline</span>` : `<span class="badge-online">Online</span>`;
                 const statusVal = String(e.status || e.payment_status || 'pending').toLowerCase().trim();
                 const isPending = statusVal === 'pending';
-                const itemStyle = isPending
+                const hasInvoice = Array.isArray(e.proofs) && e.proofs.some(proof => proof && (proof.proof_type || 'invoice') === 'invoice');
+                const itemStyle = !hasInvoice
+                    ? 'display: flex; justify-content: space-between; align-items: flex-start; padding: 14px 12px; margin-bottom: 6px; border-radius: 8px; background: #fffbeb; border: 1px solid #fde68a;'
+                    : isPending
                     ? 'display: flex; justify-content: space-between; align-items: flex-start; padding: 14px 12px; margin-bottom: 6px; border-radius: 8px; background: #fff5f5; border: 1px solid #fee2e2;'
                     : 'display: flex; justify-content: space-between; align-items: flex-start; padding: 16px 0; border-bottom: 1px solid #f3f4f6;';
                 
@@ -694,29 +723,46 @@ let visibleContribCount = getPageSize();
         };
 
         // Secure Modals
-        window.openGalleryModal = (expenseId) => {
-            const expense = allExpenses.find(e => e.expense_id === expenseId);
+        let currentGalleryExpenseId = null;
+        let currentGalleryProofType = 'invoice';
+        const proofTypeLabel = type => type === 'delivery' ? 'Delivery picture' : 'Payment proof';
+
+        function renderGallery() {
+            const expense = allExpenses.find(e => Number(e.expense_id) === Number(currentGalleryExpenseId));
+            const proofs = expense && Array.isArray(expense.proofs) ? expense.proofs : [];
+            const categoryProofs = proofs.filter(doc => doc && (doc.proof_type || 'invoice') === currentGalleryProofType);
             const grid = document.getElementById('gallery-grid');
             const emptyState = document.getElementById('gallery-empty');
-            
-            grid.innerHTML = '';
-            emptyState.style.display = 'none';
 
-            if (expense && expense.proofs && expense.proofs.length > 0) {
-                // Securely render images without risking inline JS execution
-                grid.innerHTML = expense.proofs.map(doc => {
-                    const safeUrl = sanitizeUrl(doc.url);
-                    if (doc.url.toLowerCase().endsWith('.pdf')) {
-                        return `<a href="${safeUrl}" target="_blank" class="gallery-img" style="display:flex; flex-direction:column; align-items:center; justify-content:center; background:#f8fafc; text-decoration:none;"><i class="fa-solid fa-file-pdf" style="font-size: 32px; color: #ef4444;"></i><span style="font-size: 10px; margin-top: 5px; color: #64748b; font-weight: 600;">PDF Doc</span></a>`;
-                    } else {
-                        return `<img src="${safeUrl}" class="gallery-img" data-url="${safeUrl}" onclick="openFullscreen(this.dataset.url)">`;
-                    }
-                }).join('');
-            } else {
-                emptyState.style.display = 'block';
-            }
+            document.getElementById('gallery-category-title').textContent = proofTypeLabel(currentGalleryProofType);
+            document.getElementById('gallery-count').textContent = `${categoryProofs.length} ${categoryProofs.length === 1 ? 'document' : 'documents'}`;
+            grid.innerHTML = categoryProofs.map(doc => {
+                const url = doc.url || doc.file_url || '';
+                const safeUrl = sanitizeUrl(url);
+                if (url.toLowerCase().split(/[?#]/)[0].endsWith('.pdf')) {
+                    return `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="gallery-img" style="display:flex; flex-direction:column; align-items:center; justify-content:center; background:#f8fafc; text-decoration:none;"><i class="fa-solid fa-file-pdf" style="font-size:32px; color:#ef4444;"></i><span style="font-size:10px; margin-top:5px; color:#64748b; font-weight:600;">PDF Doc</span></a>`;
+                }
+                return `<img src="${safeUrl}" class="gallery-img" data-url="${safeUrl}" onclick="openFullscreen(this.dataset.url)" alt="Expense proof">`;
+            }).join('');
+            emptyState.style.display = categoryProofs.length ? 'none' : 'block';
+        }
+
+        window.openGalleryModal = (expenseId) => {
+            currentGalleryExpenseId = expenseId;
+            currentGalleryProofType = 'invoice';
+            document.getElementById('proof-type-invoice').checked = true;
+            const expense = allExpenses.find(e => Number(e.expense_id) === Number(expenseId));
+            document.getElementById('gallery-expense-title').textContent = expense ? expense.title : 'Expense Documents';
             document.getElementById('gallery-modal').classList.add('open');
+            renderGallery();
         };
+
+        document.querySelectorAll('input[name="gallery-proof-type"]').forEach(input => {
+            input.addEventListener('change', () => {
+                currentGalleryProofType = input.value;
+                renderGallery();
+            });
+        });
 
         window.closeGalleryModal = () => document.getElementById('gallery-modal').classList.remove('open');
         window.openFullscreen = (url) => { document.getElementById('fullscreen-img-element').src = url; document.getElementById('fullscreen-viewer').classList.add('open'); };
