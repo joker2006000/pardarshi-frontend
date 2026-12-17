@@ -62,6 +62,15 @@
             transition: background 0.2s;
         }
         .btn-view-more:hover { background: #f1f5f9; color: #0f172a; border-color: #94a3b8; }
+        .btn-test-detections[hidden] { display: none; }
+        .btn-test-detections:disabled { cursor: wait; opacity: 0.65; }
+        .test-detections-amount { width: 110px; box-sizing: border-box; padding: 8px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #111827; font-size: 13px; }
+        .test-detections-controls { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+        .test-detections-controls[hidden] { display: none; }
+        .test-detections-status { min-height: 18px; margin: 8px 0 0; font-size: 13px; }
+        .test-detections-status[hidden] { display: none; }
+        .test-detections-status.error { color: #b91c1c; }
+        .test-detections-status.success { color: #047857; }
 
         /* ==========================================================
            MODERN CUSTOM DROPDOWN (PROJECT FILTER)
@@ -170,6 +179,20 @@
         .modal-overlay.open { display: flex; }
         .modal-box { background: #fff; border-radius: 20px; width: 100%; max-width: 480px; max-height: 88vh; overflow-y: auto; padding: 26px; position: relative; }
         .modal-close { position: absolute; top: 18px; right: 18px; background: #f1f5f9; border-radius: 50%; width: 32px; height: 32px; border: none; font-size: 14px; cursor: pointer; color: #64748b; display: flex; align-items: center; justify-content: center;}
+        .verification-modal-box { max-width: 520px; }
+        .verification-modal-box .modal-close { z-index: 1; }
+        .verification-state { display: flex; align-items: center; gap: 10px; padding: 12px 14px; margin: 18px 0 12px; border-radius: 10px; background: #eff6ff; color: #1d4ed8; font-size: 13px; font-weight: 600; }
+        .verification-state.complete { background: #ecfdf5; color: #047857; }
+        .verification-state.failed { background: #fef2f2; color: #b91c1c; }
+        .verification-files { display: grid; gap: 8px; max-height: 220px; overflow-y: auto; }
+        .verification-file { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 10px; color: #334155; font-size: 13px; overflow-wrap: anywhere; }
+        .verification-file i { color: #64748b; flex: 0 0 auto; }
+        .verification-toast-region { position: fixed; top: 18px; right: 18px; z-index: 1200; display: grid; gap: 10px; width: min(380px, calc(100vw - 36px)); }
+        .verification-toast { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px; border: 1px solid #bfdbfe; border-radius: 12px; background: #fff; color: #1e3a8a; box-shadow: 0 12px 30px rgba(15, 23, 42, .16); font-size: 13px; line-height: 1.5; }
+        .verification-toast.failed { border-color: #fecaca; color: #991b1b; }
+        .verification-toast.success { border-color: #bbf7d0; color: #065f46; }
+        .verification-toast button { margin-left: auto; border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0 0 0 6px; font-size: 16px; }
+        .verification-dismiss { margin-top: 16px; }
         
         .form-group { margin-bottom: 16px; }
         .form-label { display: block; font-size: 12.5px; font-weight: 600; color: #475569; margin-bottom: 6px; }
@@ -480,6 +503,13 @@
                         <!-- DATA -->
                         <div id="contributions-list"></div>
                     </div>
+                    <div class="test-detections-controls" id="test-bank-detections-controls" hidden>
+                        <input class="test-detections-amount" id="test-bank-detections-amount" type="number" min="0.01" step="0.01" placeholder="Amount" aria-label="Deduction amount">
+                        <button class="btn-red btn-test-detections" id="test-bank-detections" type="button" hidden>
+                            <i class="fa-solid fa-bell"></i> Test bank detections
+                        </button>
+                    </div>
+                    <p class="test-detections-status" id="test-bank-detections-status" role="status" aria-live="polite" hidden></p>
                 </div>
 
                 <!-- EXPENSES COLUMN -->
@@ -609,6 +639,22 @@
         </div>
     </div>
 
+    <!-- DOCUMENT VERIFICATION STATUS -->
+    <div class="modal-overlay" id="verification-modal" role="dialog" aria-modal="true" aria-labelledby="verification-title" aria-describedby="verification-status-message">
+        <div class="modal-box verification-modal-box">
+            <button class="modal-close" type="button" aria-label="Close verification status" onclick="closeVerificationModal()"><i class="fa-solid fa-xmark"></i></button>
+            <h3 class="modal-title" id="verification-title">Documents uploaded</h3>
+            <p class="modal-sub">Your documents are being checked. You can close this window; updates will appear on this page.</p>
+            <div class="verification-state" id="verification-state" role="status" aria-live="polite">
+                <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i>
+                <span id="verification-status-message">Documents are under verification...</span>
+            </div>
+            <div class="verification-files" id="verification-files"></div>
+            <button class="btn-outline verification-dismiss" type="button" onclick="closeVerificationModal()">Close</button>
+        </div>
+    </div>
+    <div class="verification-toast-region" id="verification-toast-region" aria-live="polite" aria-atomic="false"></div>
+
     <!-- FULLSCREEN IMAGE VIEWER -->
     <div class="fullscreen-overlay" id="fullscreen-viewer">
         <button class="fullscreen-close" onclick="closeFullscreen()"><i class="fa-solid fa-xmark"></i></button>
@@ -617,11 +663,13 @@
 
     <!-- UI Interaction Script -->
     <script src="script/structure.js"></script>
+    <script src="script/socket.io.min.js"></script>
 
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             const BASE_URL = 'https://pardarshi-server-1.onrender.com';
             const orgId = localStorage.getItem('currentOrgId');
+            const currentOrgRole = localStorage.getItem('currentOrgRole');
             const token = localStorage.getItem('authToken');
             
             let allContributions = [];
@@ -640,9 +688,161 @@
             // Modal State
             let currentModalType = ''; 
             let currentEditId = null;
+            let currentVerificationProjectId = null;
             let stagedFiles = [];
+            const verificationUploads = new Map();
+            let activeVerificationExpenseId = null;
+            let latestVerificationExpenseId = null;
 
             const fetchOptions = { headers: { 'Authorization': `Bearer ${token}` } };
+
+            const toastRegion = document.getElementById('verification-toast-region');
+            function showVerificationToast(message, status = 'info') {
+                const toast = document.createElement('div');
+                const failed = status === 'failed' || status === 'error';
+                toast.className = `verification-toast ${failed ? 'failed' : status === 'completed' ? 'success' : ''}`;
+                const icon = document.createElement('i');
+                icon.className = failed
+                    ? 'fa-solid fa-circle-exclamation'
+                    : status === 'completed' ? 'fa-solid fa-circle-check' : 'fa-solid fa-circle-info';
+                icon.setAttribute('aria-hidden', 'true');
+                const text = document.createElement('span');
+                text.textContent = message;
+                const close = document.createElement('button');
+                close.type = 'button';
+                close.setAttribute('aria-label', 'Dismiss notification');
+                close.innerHTML = '&times;';
+                close.addEventListener('click', () => toast.remove());
+                toast.append(icon, text, close);
+                toastRegion.appendChild(toast);
+                window.setTimeout(() => toast.remove(), 7000);
+            }
+
+            function renderVerificationStatus(upload, result = null) {
+                const state = document.getElementById('verification-state');
+                state.className = 'verification-state';
+                if (!result) {
+                    state.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i><span id="verification-status-message">Documents are under verification...</span>';
+                    return;
+                }
+
+                const status = String(result.status || '').toLowerCase();
+                const completed = status === 'completed';
+                const failed = status === 'failed' || status === 'error';
+                if (completed) state.classList.add('complete');
+                if (failed) state.classList.add('failed');
+                const icon = document.createElement('i');
+                icon.className = completed ? 'fa-solid fa-circle-check' : failed ? 'fa-solid fa-circle-exclamation' : 'fa-solid fa-circle-info';
+                icon.setAttribute('aria-hidden', 'true');
+                const statusText = document.createElement('span');
+                statusText.id = 'verification-status-message';
+                statusText.textContent = result.message || (completed ? 'Verification complete.' : failed ? 'Verification could not be completed.' : 'Verification update received.');
+                state.replaceChildren(icon, statusText);
+                upload.result = result;
+            }
+
+            function openVerificationModal(upload) {
+                activeVerificationExpenseId = String(upload.expenseId);
+                document.getElementById('verification-files').innerHTML = upload.fileNames.map(name =>
+                    `<div class="verification-file"><i class="fa-regular fa-file-lines" aria-hidden="true"></i><span>${escapeHtml(name)}</span></div>`
+                ).join('');
+                renderVerificationStatus(upload, upload.result);
+                document.getElementById('verification-modal').classList.add('open');
+            }
+
+            window.closeVerificationModal = () => {
+                document.getElementById('verification-modal').classList.remove('open');
+            };
+
+            let verificationSocket = null;
+            if (typeof window.io === 'function') {
+                verificationSocket = window.io(BASE_URL);
+                verificationSocket.on('connect', () => {
+                    verificationUploads.forEach(upload => {
+                        verificationSocket.emit('join_verification', {
+                            organizationId: Number(orgId),
+                            projectId: Number(upload.projectId) || null,
+                            expenseId: Number(upload.expenseId),
+                            guestToken: localStorage.getItem('pardarshi_guest_token') || undefined
+                        });
+                    });
+                });
+                verificationSocket.on('verification_result', result => {
+                    const expenseId = result && (result.expenseId || result.expense_id || result.expense);
+                    const upload = expenseId ? verificationUploads.get(String(expenseId)) : null;
+                    const targetUpload = upload
+                        || (activeVerificationExpenseId && verificationUploads.get(activeVerificationExpenseId))
+                        || (latestVerificationExpenseId && verificationUploads.get(latestVerificationExpenseId));
+                    if (targetUpload) {
+                        targetUpload.result = result;
+                        if (activeVerificationExpenseId === String(targetUpload.expenseId)) renderVerificationStatus(targetUpload, result);
+                        loadAllData();
+                    }
+                    const status = String(result && result.status || '').toLowerCase();
+                    const fallback = status === 'completed' ? 'Document verification completed.' : status === 'failed' || status === 'error'
+                        ? 'Document verification failed.'
+                        : 'A document verification update was received.';
+                    showVerificationToast(result && result.message || fallback, status);
+                });
+            } else {
+                console.error('Socket.IO client is unavailable; live document verification updates cannot be received.');
+            }
+
+            const testDetectionsButton = document.getElementById('test-bank-detections');
+            const testDetectionsControls = document.getElementById('test-bank-detections-controls');
+            const testDetectionsAmount = document.getElementById('test-bank-detections-amount');
+            const testDetectionsStatus = document.getElementById('test-bank-detections-status');
+            if (currentOrgRole === 'owner' && token && Number.isSafeInteger(Number(orgId)) && Number(orgId) > 0) {
+                testDetectionsControls.hidden = false;
+                testDetectionsButton.hidden = false;
+            }
+
+            testDetectionsButton.addEventListener('click', async () => {
+                const amount = testDetectionsAmount.valueAsNumber;
+                if (!Number.isFinite(amount) || amount <= 0) {
+                    testDetectionsStatus.className = 'test-detections-status error';
+                    testDetectionsStatus.textContent = 'Enter an amount greater than zero.';
+                    testDetectionsStatus.hidden = false;
+                    testDetectionsAmount.focus();
+                    return;
+                }
+
+                testDetectionsButton.disabled = true;
+                testDetectionsButton.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Queueing...';
+                testDetectionsStatus.className = 'test-detections-status';
+                testDetectionsStatus.hidden = true;
+                testDetectionsStatus.textContent = '';
+
+                try {
+                    const body = {
+                        organization_id: Number(orgId),
+                        amount
+                    };
+                    if (currentProjId) body.project_id = Number(currentProjId);
+
+                    const response = await fetch(`${BASE_URL}/api/prototype/simulate-deduction`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body)
+                    });
+                    const result = await response.json();
+
+                    if (!response.ok || !result.success) {
+                        throw new Error(result.error || result.message || 'Could not queue the alert');
+                    }
+
+                    testDetectionsStatus.hidden = false;
+                    testDetectionsStatus.classList.add('success');
+                    testDetectionsStatus.textContent = 'Demo deduction alarm queued; this does not mean it has been delivered.';
+                } catch (error) {
+                    testDetectionsStatus.hidden = false;
+                    testDetectionsStatus.classList.add('error');
+                    testDetectionsStatus.textContent = error.message || 'Could not queue the alert.';
+                } finally {
+                    testDetectionsButton.disabled = false;
+                    testDetectionsButton.innerHTML = '<i class="fa-solid fa-bell"></i> Test bank detections';
+                }
+            });
 
             // --- Utilities ---
             const formatNum = (num) => (Number(num) || 0).toLocaleString('en-IN');
@@ -799,7 +999,7 @@
         // Removed style="margin-left:0;" to use the default 8px margin from CSS
         const statusHtml = `<span class="status-text ${statusVal}">${statusVal}</span>`; 
         
-        const plusBtn = `<div class="tooltip-container"><button class="btn-plus-doc" onclick="openModal('edit_expense', ${e.expense_id}, '${escapeHtml(e.title)}', ${e.amount})"><i class="fa-solid fa-plus"></i></button></div>`;
+        const plusBtn = `<div class="tooltip-container"><button class="btn-plus-doc" onclick="openModal('edit_expense', ${e.expense_id}, '${escapeHtml(e.title)}', ${e.amount}, ${Number(e.project_id) || 'null'})"><i class="fa-solid fa-plus"></i></button></div>`;
         const announcementBtn = `<button class="btn-announcement" onclick="openAnnouncementModal(${Number(e.expense_id)}, ${Number(e.project_id) || 'null'})"><i class="fa-solid fa-bullhorn"></i> Announce</button>`;
         
         return `
@@ -939,9 +1139,10 @@
             });
 
             // --- Unified Modal Logic ---
-            window.openModal = (type, id = null, title = '', amount = '') => {
+            window.openModal = (type, id = null, title = '', amount = '', projectId = null) => {
                 currentModalType = type;
                 currentEditId = id;
+                currentVerificationProjectId = projectId || null;
                 stagedFiles = [];
                 fileInput.value = '';
                 document.getElementById('modal-file-chips').innerHTML = '';
@@ -1044,6 +1245,22 @@
                         alert('Choose at least one document or image to upload.');
                         return;
                     }
+                    const verificationUpload = {
+                        expenseId: Number(currentEditId),
+                        projectId: currentVerificationProjectId || currentProjId,
+                        fileNames: stagedFiles.map(file => file.name),
+                        result: null
+                    };
+                    latestVerificationExpenseId = String(verificationUpload.expenseId);
+                    verificationUploads.set(String(verificationUpload.expenseId), verificationUpload);
+                    if (verificationSocket && verificationSocket.connected) {
+                        verificationSocket.emit('join_verification', {
+                            organizationId: Number(orgId),
+                            projectId: Number(verificationUpload.projectId) || null,
+                            expenseId: verificationUpload.expenseId,
+                            guestToken: localStorage.getItem('pardarshi_guest_token') || undefined
+                        });
+                    }
                     endpoint = `${BASE_URL}/api/transactions/expense/${currentEditId}/manage-file`;
                     method = 'POST';
                     formData.append('action', 'upload');
@@ -1081,12 +1298,21 @@
                     const result = await res.json();
                     
                     if(result.success) {
+                        if (currentModalType === 'edit_expense') {
+                            const upload = verificationUploads.get(String(currentEditId));
+                            if (upload) {
+                                openVerificationModal(upload);
+                                showVerificationToast('Documents uploaded successfully and are under verification.');
+                            }
+                        }
                         closeModal();
                         await loadAllData();
                     } else {
+                        if (currentModalType === 'edit_expense') verificationUploads.delete(String(currentEditId));
                         alert(result.error || "Action failed.");
                     }
                 } catch (err) { 
+                    if (currentModalType === 'edit_expense') verificationUploads.delete(String(currentEditId));
                     console.error("Submit error", err); 
                     alert("Network error. Please try again.");
                 } finally {

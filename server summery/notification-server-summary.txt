@@ -1,0 +1,293 @@
+PARDARSHI SERVER - PUSH NOTIFICATION SYSTEM SUMMARY
+===================================================
+
+Scope and evidence
+------------------
+This document summarizes the push-notification-related implementation found in
+the current server source. It describes observed behavior, not intended or
+guaranteed behavior. The server distinguishes flagged alarm pushes from normal
+visible notifications; native Android alarm presentation must be implemented
+by the client.
+
+The main implementation files are:
+  - src/app.js
+  - src/server.js
+  - src/routes/push.routes.js
+  - src/controllers/push.controller.js
+  - src/services/push.worker.js
+  - src/services/alert.cron.js
+
+Notification queue producers are also present in:
+  - src/controllers/payment.controller.js
+  - src/controllers/report.controller.js
+  - src/controllers/transaction.controller.js
+  - src/routes/prototype.routes.js
+
+1. Architecture at a glance
+---------------------------
+The native push path uses two database records:
+
+  push_subscriptions
+      Associates an organization's FCM device token with a guest token (or a
+      null guest token for the organization/admin audience).
+
+  notification_queue
+      Stores organization, audience guest token, title, body, destination URL,
+      queue status, and is_alarm for later processing.
+
+The queue requires this MySQL migration before the updated server is deployed:
+
+  ALTER TABLE notification_queue ADD COLUMN is_alarm TINYINT(1) NOT NULL DEFAULT 0;
+
+The default keeps all existing rows and untouched notification producers at
+is_alarm=0. Only the verification anomaly cron and simulated deduction route
+explicitly write is_alarm=1.
+
+The normal delivery sequence is:
+
+  Request, payment event, or scheduled anomaly alert
+      -> INSERT notification_queue row with status='pending'
+      -> push.worker polls pending rows
+      -> selects matching FCM subscriptions
+      -> Firebase Admin sends a data-only alarm or the existing visible
+         notification, depending on is_alarm
+      -> queue row is marked status='processed'
+
+Queue insertion is asynchronous with respect to Firebase delivery. A feature
+that returns success after inserting a queue row has not thereby confirmed that
+Firebase accepted the message or that a device displayed it.
+
+There are related but separate communication paths:
+  - Report chat also emits a Socket.IO 'new_message' event after its database
+    transaction commits. This is separate from the queued push.
+  - Payment code contains a WhatsApp notification helper. It is not the FCM
+    push worker and should not be confused with notification_queue delivery.
+
+2. Subscription endpoint
+------------------------
+Route:
+  POST /api/push/subscribe
+
+Mounting:
+  src/app.js mounts src/routes/push.routes.js at /api/push, after JSON body
+  parsing. The push router exposes POST /subscribe and calls
+  src/controllers/push.controller.js:subscribe.
+
+Expected request fields read by the controller:
+  - org_slug
+  - fcm_token
+  - guest_token
+
+Observed controller behavior:
+  1. Looks up organization_id using org_slug.
+  2. Returns HTTP 404 if the organization slug is not found.
+  3. If fcm_token is truthy, inserts a row into push_subscriptions and uses
+     ON DUPLICATE KEY UPDATE to replace the FCM token for the conflicting key.
+  4. Returns HTTP 201 with { success: true, mode: 'fcm' } after that write.
+  5. Logs database/handler errors and returns HTTP 500 with
+     { error: 'Failed to subscribe' }.
+
+The endpoint has no authentication middleware attached in the push route. The
+controller does not validate field formats or require guest_token explicitly.
+If fcm_token is absent or falsy, the handler reaches the end without sending a
+response. No unsubscribe, token-revocation, or subscription-list endpoint was
+found in the inspected push routes/controller.
+
+The supplied root database-structure reference does not define the
+push_subscriptions or notification_queue DDL. Consequently, the exact unique
+key used by the subscription upsert, column constraints, indexes, retention,
+and queue schema defaults cannot be established from the checked-in reference.
+
+3. Audience routing
+-------------------
+For each pending queue task, the worker first restricts subscriptions to the
+task's organization_id and non-null FCM tokens. It then applies guest_token
+routing:
+
+  Queue guest_token     Selected subscription rows
+  -----------------     --------------------------
+  'BROADCAST'           Rows with guest_token IS NOT NULL
+  Any other truthy      Rows with the same guest_token
+  NULL / empty value    Rows with guest_token IS NULL
+
+The BROADCAST branch targets contributor-style subscriptions and excludes
+null-token organization/admin subscriptions. A specific guest token targets
+only that guest's subscription(s). A null guest token targets the
+organization/admin-style subscriptions.
+
+The subscription endpoint stores the guest_token supplied by the client, so
+the audience behavior depends on clients registering their tokens using the
+same guest-token convention as queue producers.
+
+4. Queue producers and notification meaning
+--------------------------------------------
+
+4.1 Verification anomaly alerts
+    src/services/alert.cron.js
+
+    A node-cron job runs every five seconds. It selects anomaly_detections rows
+    whose alert_message_status is 'pending' and whose created_at is at least
+    15 seconds old. It groups by expense, organization, project, and proof_type
+    (not delivery_id).
+
+    For each group it builds a Marathi alert containing organization/project
+    context, expense title and amount, proof type, available
+    proof_details.marathi_analysis, and translated anomaly reasons. It inserts
+    one notification_queue row with guest_token='BROADCAST' and a project or
+    organization URL and is_alarm=1, then updates those anomaly rows to
+    alert_message_status='sent'.
+
+    Here 'sent' means the alert was queued, not delivered to FCM. Multiple
+    anomalous delivery photos for the same expense/proof_type can be grouped
+    into one alert; MAX(proof_details) means only one selected detailed AI
+    analysis may be included. Receipt anomaly rows created before AI analysis
+    may have no proof_details.
+
+4.2 Online expense payment notifications
+    src/controllers/payment.controller.js
+
+    Two payment-processing paths queue a broadcast after an online expense
+    payment is processed and expense details are available. The title is
+    'New Expense Reported', the body includes amount, expense title, and
+    category, and the URL points to the organization's page. Both paths use
+    guest_token='BROADCAST'. The payment controller also contains separate
+    WhatsApp behavior for contribution/payment scenarios; that is not FCM
+    queue delivery.
+
+4.3 Report chat messages
+    src/controllers/report.controller.js:sendMessage
+
+    When report information is found, the controller queues a notification
+    alongside the report message and attachments in the same DB transaction.
+    Organization replies use the report access_token as guest_token and a
+    'Reply: <subject>' title, targeting that report's guest subscription.
+    Contributor messages use a null guest_token and a 'New Message: <subject>'
+    title, targeting null-token organization/admin subscriptions.
+
+    The body uses the first 45 characters of message_text plus '...' when text
+    is present, otherwise 'New document attached.'. The URL is
+    /support?org=<slug>. After commit, the controller separately emits a
+    Socket.IO 'new_message' event to report_<report_id>, when req.io is
+    available. Public and organization report routes attach guest-token or
+    organization-role middleware respectively.
+
+4.4 Shown announcements
+    src/controllers/transaction.controller.js:createAnnouncement
+
+    When an announcement is saved with displayStatus='show', the controller
+    builds a context-aware Marathi body (organization, optional project and
+    expense) and queues a BROADCAST notification. Hidden announcements do not
+    enter this push path. The destination is the organization page or, when a
+    project is available, a project page URL.
+
+4.5 Prototype simulated deduction
+    src/routes/prototype.routes.js
+
+    POST /api/prototype/simulate-deduction looks up an organization, then
+    inserts a BROADCAST queue row with a simulated unrecorded-deduction alert.
+    The row sets is_alarm=1. The route has no authentication middleware in the
+    inspected route file; this is a prototype path, not evidence of a production
+    banking-event detector.
+
+5. Worker and Firebase delivery
+-------------------------------
+src/server.js imports src/services/push.worker.js at startup. Importing the
+worker initializes Firebase Admin if an app has not already been initialized.
+It first checks for the hosted credential file at
+/etc/secrets/firebase-service-account.json; otherwise it loads
+src/config/firebase-service-account.json. Credential contents are intentionally
+not reproduced here.
+
+The worker's polling behavior:
+  - Runs processPushQueue on a setInterval of 10 seconds.
+  - Each poll selects id, is_alarm, organization_id, guest_token, title, body,
+    and url for up to 50 rows where status='pending'.
+  - For each queue row, fetches matching subscription tokens using the routing
+    rules in section 3.
+  - Sends token batches of up to 500 using Firebase Admin
+    sendEachForMulticast.
+  - When Number(task.is_alarm) === 1, sends a data-only multicast payload:
+    alarm='true', string title/body/url/task_id fields, Android high priority,
+    and a 300,000 ms TTL. This payload omits both notification blocks.
+  - Otherwise sends the pre-existing visible notification payload unchanged:
+    task.title/body, task.url as data.url (default /mobile-start), and Android
+    high priority with the default channel, sound, public visibility, and
+    maximum notification priority.
+  - Updates the queue row to status='processed' after the send loop, including
+    when no matching tokens were found.
+
+The worker does not inspect the multicast response for per-token failures and
+does not remove invalid tokens. 'processed' therefore means the worker finished
+its attempt, not that every target device received or displayed the
+notification.
+
+6. Operational and reliability observations
+---------------------------------------------
+These are behavior and limitations visible in the current code, not claims
+about the production database or hosting configuration:
+
+  - The worker catches and logs errors around the whole polling pass. If a
+    thrown error occurs before a task is marked processed, that row can remain
+    pending and be attempted in a later poll. A failing task can also stop the
+    current pass before later selected tasks are handled.
+  - There is no explicit ordering clause or row-claim/locking step in the
+    pending-task query. Multiple server processes, or overlapping interval
+    executions when processing exceeds ten seconds, could select the same
+    pending row before either marks it processed.
+  - Firebase multicast results are ignored. Per-token failures that are
+    returned rather than thrown can be followed by a processed status, without
+    retrying failed tokens.
+  - No retry counter, backoff, dead-letter state, or worker-level failure
+    status update is implemented in the inspected worker. Queue status values
+    written by this code are 'pending' and 'processed'.
+  - A queue item with no matching subscriptions is marked processed rather
+    than held for a later subscriber.
+  - The anomaly cron marks anomaly alerts sent immediately after queue
+    insertion. A later FCM failure does not restore those anomaly rows to
+    pending.
+  - Firebase credentials are loaded during module import. A missing or
+    unreadable credential file can prevent the server module from completing
+    startup before its asynchronous startup checks.
+  - FCM payload data contains a URL, but no client-side navigation or
+    foreground-display behavior is defined in this server repository summary;
+    those behaviors depend on the client application.
+  - A data-only FCM payload is sent for is_alarm=1, but this repository does
+    not implement Android onMessageReceived handling, full-screen intents,
+    notification-channel configuration, or alarm presentation. Those client
+    behaviors and platform restrictions must be handled by the native Android
+    app.
+
+7. Main files to consult
+-----------------------
+  - src/app.js
+      Express middleware and /api/push route mount.
+  - src/server.js
+      Starts the HTTP server and imports push worker and alert cron.
+  - src/routes/push.routes.js
+      Push subscription route.
+  - src/controllers/push.controller.js
+      Organization lookup and FCM subscription upsert.
+  - src/services/push.worker.js
+      Firebase initialization, queue polling, audience selection, and sends.
+  - src/services/alert.cron.js
+      Verification-anomaly alert grouping and queue insertion.
+  - src/controllers/payment.controller.js
+      Online-expense payment queue producers.
+  - src/controllers/report.controller.js
+      Report-message queue producer and Socket.IO event.
+  - src/controllers/transaction.controller.js
+      Shown-announcement queue producer.
+  - src/routes/prototype.routes.js
+      Simulated-deduction queue producer.
+
+Summary
+-------
+The server implements database-backed asynchronous FCM notifications: features
+write pending queue rows, and a Firebase Admin worker polls, selects devices by
+organization and guest-token audience, sends multicast batches, then marks each
+row processed. Verification anomaly alerts and the prototype simulated
+deduction are flagged as data-only alarms; all other existing producers rely on
+the is_alarm=0 schema default and retain the prior visible payload. Queue state
+is not an end-to-end delivery receipt; current code has limited retry and
+invalid-token handling, and database table constraints are not documented in
+the supplied schema reference.
