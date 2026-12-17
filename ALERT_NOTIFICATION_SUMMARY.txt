@@ -1,0 +1,361 @@
+PARDARSHI ALERT AND NOTIFICATION SUMMARY
+Audit date: 2026-12-17
+Repository: joker2006000/pardarshi-frontend
+Scope: Alert UI, transaction anomaly alerts, native push notifications,
+web push notifications, notification permissions, and alert navigation.
+
+1. OVERVIEW
+
+PARDARSHI currently implements three connected alert/notification areas:
+
+1. Organization transaction-anomaly alerts displayed inside the web dashboard.
+2. Native Android push notifications using Capacitor Push Notifications and Firebase
+   Cloud Messaging (FCM).
+3. Web push notifications using a service worker and the browser Push API events.
+
+The native and web mechanisms receive remotely delivered notifications, while the
+dashboard anomaly section fetches alert records directly from the PARDARSHI backend.
+
+2. ORGANIZATION TRANSACTION ALERTS
+
+Primary implementation:
+- pardarshi-page/home.html
+- Organization dashboard header and alert panel
+- Backend endpoint:
+  GET https://pardarshi-server-1.onrender.com/api/organization/{orgId}/anomalies
+
+The dashboard displays a bell button with:
+- Open/close state
+- aria-expanded and aria-controls accessibility attributes
+- Hidden unread badge
+- Badge text capped at "99+"
+- A "Transaction alerts" panel
+- Live-region status text
+
+The alert panel contains:
+- "Organization reminders" eyebrow
+- Alert summary showing transaction and issue counts
+- Loading, success, empty, and error status messages
+- Grouped alert cards
+- Per-transaction alert list
+- Individual and "Dismiss all" controls
+- A browser-only dismissal notice
+
+The panel opens automatically when a newly observed and not-dismissed anomaly is
+received from the server.
+
+It closes when:
+- The close button is used.
+- The user presses Escape.
+- The user clicks outside the anomaly notification area.
+
+3. ANOMALY ALERT GROUPING
+
+Anomaly records are identified using:
+- anomaly_id when available
+- Otherwise: expense_id + anomaly_text + created_at
+
+Records are grouped by expense_id. When no expense ID exists, each record uses its
+fallback identity. Multiple issues for the same expense appear in one transaction card.
+
+Each alert card displays:
+- Expense title
+- Expense ID
+- Project ID
+- Expense amount in Indian currency format
+- Number of issues
+- Individual anomaly label and raw anomaly code
+- Human-readable anomaly description
+- Alert ID
+- Verification status
+- Alert message status
+- Detection date/time
+- Receipt/proof link
+- Receipt analysis details
+- Full raw server record
+
+4. SUPPORTED ANOMALY TYPES
+
+PRICE_MISMATCH
+- Label: Amount mismatch
+- Meaning: Expense amount differs from the receipt-detected total.
+
+CONTEXT_MISMATCH
+- Label: Receipt and expense do not match
+- Meaning: Receipt items may not match the stated expense purpose.
+
+FORGERY_DETECTED
+- Label: Possible receipt tampering
+- Meaning: Uploaded receipt may have been digitally altered.
+
+CALCULATION_ERROR
+- Label: Receipt calculation error
+- Meaning: Receipt total may not match its listed item sum.
+
+DUPLICATE_RECEIPT
+- Label: Duplicate receipt
+- Meaning: Receipt appears to have been used for another expense.
+
+MISSING_DELIVERY_PHOTO
+- Label: Delivery photo missing
+- Meaning: No proof-of-delivery photo was attached.
+
+DELIVERY_PHOTO_MISMATCH
+- Label: Delivery photo does not match
+- Meaning: Delivered items may not match the receipt.
+
+FAKE_VENDOR_DETECTED
+- Label: Vendor could not be verified
+- Meaning: The receipt vendor could not be verified on Google Maps.
+
+VENDOR_ADDRESS_MISMATCH
+- Label: Vendor address mismatch
+- Meaning: Receipt vendor address differs from the verified address.
+
+Unknown anomaly codes receive a generic label and "The server flagged this transaction
+for review." description.
+
+5. ANOMALY DISMISSAL BEHAVIOR
+
+Dismissed anomaly IDs are stored in browser localStorage under:
+- pardarshi-dismissed-anomalies:{orgId}
+
+Supported dismissal actions:
+- Dismiss one expense/group of anomaly records.
+- Dismiss all currently loaded anomaly records.
+
+Dismissal behavior:
+- Removes alerts from the dashboard reminder UI.
+- Updates the alert badge and summary immediately.
+- Persists IDs in localStorage for the browser and organization.
+- Does not update or delete server records.
+- Does not mark anomalies resolved on the backend.
+- Persists no dismissal if localStorage is unavailable or cannot be written.
+
+Status messages explain that:
+- A reminder was dismissed.
+- The server record remains unchanged.
+- Browser storage may have failed.
+- Alerts can appear again if the browser dismissal list is unavailable or the ID
+  format differs.
+
+6. ANOMALY ALERT STATES
+
+Loading:
+- "Checking for alerts..."
+
+Empty:
+- "You are all caught up. New pending anomaly alerts will appear here."
+
+Request failure:
+- "Could not load alerts. Refresh the page to try again."
+- Errors are written to the browser console.
+- Existing loaded rows remain visible where available.
+
+Dismissal:
+- Individual: "Reminder dismissed. The anomaly record is unchanged on the server."
+- All: "All reminders dismissed. The anomaly records are unchanged on the server."
+
+The anomaly request prevents duplicate in-flight requests. It is initialized with the
+dashboard and fetches the organization anomaly list once during dashboard loading.
+No anomaly polling interval is implemented in the audited section.
+
+7. NATIVE ANDROID PUSH NOTIFICATIONS
+
+Primary implementation:
+- native-bridge.js
+- Capacitor PushNotifications plugin
+- Android Firebase Cloud Messaging
+- android/app/google-services.json
+- @capacitor/push-notifications
+
+Native push behavior starts from DOMContentLoaded only when the app is running through
+Capacitor on a native platform.
+
+Plugin availability is checked before initialization. If unavailable, push setup exits
+and an error is written to the console.
+
+Push notification plugin configuration:
+- badge
+- sound
+- alert
+
+Android runtime permission:
+- Uses POST_NOTIFICATIONS
+- Calls PushNotifications.checkPermissions().
+- Calls PushNotifications.requestPermissions() when permission state is "prompt".
+- Registers with FCM only after permission is granted.
+
+Notification registration listeners:
+- registration: receives an FCM token.
+- registrationError: receives registration failure details.
+
+Successful registration:
+- Stores the token in localStorage as:
+  pardarshi_fcm_token
+- Syncs the token to the PARDARSHI backend.
+
+Registration failures are logged to the console.
+
+8. PUSH TOKEN SUBSCRIPTION
+
+Primary endpoint:
+- POST https://pardarshi-server-1.onrender.com/api/push/subscribe
+
+Subscription payload:
+- guest_token
+- org_slug
+- fcm_token
+
+Identity sources:
+- guest token: pardarshi_guest_token
+- organization slug: URL query parameter "org"
+- fallback organization slug: pardarshi_last_org
+
+The FCM token is synchronized if:
+- A token exists.
+- A guest token or organization slug exists.
+
+The saved FCM token is also synchronized on page startup.
+Deep-link handling may trigger token synchronization again after extracting the
+guest token or organization slug.
+
+Synchronization failure:
+- Logged as "FCM token sync deferred".
+- No local retry loop is implemented.
+- A later page load or deep-link handling may repeat synchronization.
+
+9. NATIVE PUSH ACTIONS
+
+When a native push notification is tapped:
+- PushNotifications pushNotificationActionPerformed is handled.
+- Notification data.url is read.
+- PardarshiNativeNavigation.navigate() is called when available.
+- Allowed app routes remain inside the app.
+- External URLs use the native Browser plugin according to native navigation rules.
+- Missing URL or navigation handlers result in no navigation action.
+
+10. WEB PUSH NOTIFICATIONS
+
+Primary implementation:
+- sw.js
+- PWA manifest
+- PARDARSHI web push delivery
+
+The service worker handles push events.
+
+Push payload fields:
+- title
+- body
+- url
+- Other fields are ignored by the current implementation.
+
+Fallback values:
+- Body: "You have a new update."
+- Title: "Pardarshi Alert"
+- URL: "/"
+
+Browser notification options:
+- icon: /logo-1.png
+- badge: /logo-1.png
+- vibration: [200, 100, 200]
+- requireInteraction: true
+- data.url: target URL
+
+The notification remains on screen until dismissed by the user because
+requireInteraction is enabled.
+
+The push handler uses event.waitUntil() so background notification display continues
+until showNotification() completes.
+
+Push payload parsing failures are caught and logged.
+
+11. WEB PUSH NOTIFICATION TAPS
+
+The service worker listens for notificationclick.
+
+On click:
+- The notification is closed.
+- clients.openWindow(notification.data.url) is called.
+- event.waitUntil() keeps the click handler active until navigation completes.
+
+If no URL was included in the payload, the service worker defaults to "/".
+
+No web service-worker push subscription code was found in the audited frontend.
+The service worker is prepared to display and handle server-generated web push payloads,
+but the repository does not show a complete browser subscription registration flow.
+
+12. ANDROID NOTIFICATION CONFIGURATION
+
+Android permission:
+- POST_NOTIFICATIONS
+
+Default notification icon metadata:
+- com.google.firebase.messaging.default_notification_icon
+- drawable/logo
+
+Firebase integration:
+- Google Services plugin
+- google-services.json under android/app
+- Firebase Messaging dependency
+
+Presentation configuration:
+- Badge
+- Sound
+- Alert
+
+Notification display in the native app depends on:
+- Valid Firebase configuration.
+- App registration and FCM token creation.
+- Android notification permission.
+- Backend push subscription.
+- Valid push payload.
+- Android notification channel behavior where supplied by the OS/server.
+
+13. PWA NOTIFICATION ASSETS
+
+manifest.json:
+- Application name: PARDARSHI
+- Short name: Pardarshi
+- Standalone display
+- Theme color: #3b82f6
+- Background color: #ffffff
+- Notification icon source: /logo-1.png
+
+Push notification icon and badge both use /logo-1.png.
+
+14. ALERTS INSIDE OTHER PAGES
+
+Generic browser alert() dialogs are also used for form, authentication, payment,
+support, profile, member, project, and transaction actions.
+
+Examples include:
+- Invalid mobile number.
+- Missing OTP verification.
+- Registration success/failure.
+- Payment submission failure.
+- Support report/message failure.
+- Profile or member update failure.
+- Project deletion failure.
+- PDF/no-record availability messages.
+
+These are action feedback dialogs, not the centralized transaction-anomaly or native
+push notification systems.
+
+15. CURRENT LIMITATIONS AND OBSERVATIONS
+
+- Anomaly alerts are organization/user visible only after a dashboard request.
+- No anomaly alert WebSocket or periodic polling is implemented in the audited section.
+- Dismissal is local-only and does not change server state.
+- Dismissed IDs are organization-specific in localStorage.
+- No native-bridge script is loaded on every native dashboard page; native pages that
+  load native-bridge.js include some contributor/start pages, while the organization
+  dashboard only loads native-navigation.js.
+- Push subscription therefore depends on which included page has loaded native-bridge.js.
+- The web service worker does not include its own subscription and permission setup.
+- Native push tap URL routing depends on valid notification data.url.
+- Push payload title, body, and URL formats are plain JSON for the web worker.
+- Native push presentation is controlled by Android/Firebase and Capacitor configuration.
+- Generic browser alert dialogs do not support badges, persistence, or action URLs.
+
+End of alert and notification summary.

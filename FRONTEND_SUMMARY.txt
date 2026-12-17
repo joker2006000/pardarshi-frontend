@@ -1,0 +1,347 @@
+PARDARSHI FRONTEND AND CAPACITOR SUMMARY
+Audit date: 2026-12-16
+Repository: joker2006000/pardarshi-frontend
+Project root: front end
+
+1. PROJECT OVERVIEW
+
+PARDARSHI is a Marathi/English transparency-focused contribution management platform.
+The frontend is primarily a static HTML/CSS/JavaScript application. It also supports
+PWA installation and a native Android application through Capacitor 8.
+
+The live web origin is https://pardarshi.online.
+The backend/API origin is https://pardarshi-server-1.onrender.com.
+The frontend communicates with this backend through fetch and Socket.IO/WebSocket APIs.
+
+2. APPLICATION ENTRY POINTS AND ROUTES
+
+Public and organization-facing pages:
+- index.html - Main PARDARSHI marketing and product landing page.
+- download.html - Mobile app download and contributor feature page.
+- contributersinfo.html - Marathi contributor guide covering organizations, projects,
+  contributions, payments, reports, receipts, updates, and the voice assistant.
+- login.html - Organization login, OTP, member registration, and password reset.
+- register.html - Organization registration/onboarding flow.
+- public-form.html - Public contribution form and submission page.
+- payment-status.html - Online payment verification/result page.
+- mobile-start.html - Native app welcome/start page that restores guest/org state.
+
+Public URL rewrites from vercel.json:
+- /org -> contributor organization page
+- /project -> contributor project ledger
+- /support -> public/support report page
+- /assistant -> AI voice assistant
+- /asistant -> alias for /assistant
+- /payment-status -> payment status page
+- /mobile-start -> native start page
+- /form and /form/(.*) -> public contribution form
+
+Native allowed routes:
+- /mobile-start
+- /org
+- /project
+- /support
+- /assistant
+
+Organization/admin dashboard pages under pardarshi-page/:
+- home.html - Organization dashboard, profile, address, receiving account, WhatsApp
+  number, members, previous projects, transaction alerts, and project deletion.
+- forms.html - Organization form management, form builder, live preview, publishing,
+  and submission management.
+- transactions.html - Contributions and expense ledger, project transactions,
+  payment proof viewing, anomaly-related data, and PDF exports.
+- payment.html - Make/record online or offline payment.
+- admin-support.html - Admin dispute/support report management and chat.
+
+Contributor pages under contributer-page/:
+- org.html - Public organization profile, team, active projects, announcements,
+  public data, and report entry points.
+- project.html - Public project ledger with project details, expenses, contributions,
+  proof documents, PDF downloads, and support/report actions.
+- support.html - Contributor support/reports and real-time report chat.
+- asistant.html - Real-time AI voice assistant and text/voice interaction.
+
+3. USER AND ORGANIZATION FEATURES
+
+Organization authentication:
+- Login and registration.
+- OTP send/verify workflows.
+- Password reset/update flow.
+- Organization members and active organization selection.
+- Auth token and organization state stored in browser localStorage.
+- Stored values include authToken, user, currentOrgId, currentOrgRole,
+  currentOrgName, pardarshi_guest_token, and pardarshi_last_org.
+
+Organization dashboard:
+- Organization profile and description.
+- Organization address.
+- Receiving account details.
+- WhatsApp number configuration.
+- Organization member management.
+- Project overview and project creation.
+- Transaction/expense/anomaly notifications.
+- Project deletion workflow.
+
+Contribution form system:
+- Custom form creation and editing.
+- Configurable form fields.
+- Name/mobile fields for payment forms.
+- Payment configuration and supporting document fields.
+- Publishing controls.
+- Live form preview.
+- Public form submission.
+- Submission management.
+- Public QR-link experience.
+
+Financial transparency:
+- Contributions ledger.
+- Expenses ledger.
+- Project-wise financial records.
+- Payment status and payment mode display.
+- Offline and online payment handling.
+- Transaction proof and delivery image/PDF preview.
+- Linked project/contribution/expense records.
+- Client-side PDF exports for contribution and expense statements.
+- jsPDF and jsPDF-AutoTable are used for PDF generation.
+
+AI assistant:
+- Voice question and response interface.
+- Microphone recording and browser-based audio capture.
+- Live WebSocket connection for audio streaming.
+- Text and voice interaction support.
+- Organization/project context via URL or localStorage.
+- Local development WebSocket is ws://<host>:3000/ai-stream.
+- Production connection handling is implemented in the assistant page.
+
+Support and reporting:
+- Public support report creation.
+- Report list/detail views.
+- Report chat with Socket.IO.
+- Join-report realtime events.
+- Contributor and admin support interfaces.
+- Report context includes organization/project/transaction details.
+
+Additional frontend features:
+- WhatsApp-related update and communication configuration.
+- Public organization and project sharing.
+- Download and app marketing page.
+- SEO metadata, canonical URLs, Open Graph, Twitter cards, and JSON-LD.
+- Responsive layouts and mobile-oriented native flows.
+- Font Awesome icons and Google Fonts.
+
+4. CAPACITOR CONFIGURATION
+
+Package: com.pardarshi.app
+Application name: Pardarshi
+Version: 1.0
+Version code: 1
+Web directory: www
+Bundled Web Runtime: false
+Remote web server URL: https://pardarshi.online
+Cleartext setting: true
+
+Capacitor packages:
+- @capacitor/core ^8.5.2
+- @capacitor/android ^8.5.2
+- @capacitor/app ^8.1.2
+- @capacitor/browser ^8.0.5
+- @capacitor/push-notifications ^8.1.3
+- @capacitor/splash-screen ^8.0.2
+- @capacitor/cli ^8.5.2 (development dependency)
+- @capacitor/assets ^3.0.5 (development dependency)
+
+The application loads remote web content from pardarshi.online rather than the static
+www directory as the primary server configuration. The android asset copy contains
+the synchronized Capacitor configuration.
+
+5. NATIVE PLUGINS
+
+App plugin:
+- Registers app URL/deep-link events.
+- Reads the app launch URL.
+- Supports single-task Android launch behavior.
+
+Browser plugin:
+- Opens external HTTP/HTTPS URLs in the native browser.
+- Reuses blocked/deduplicated URL handling to avoid repeated opens.
+
+Push Notifications plugin:
+- Android Firebase Cloud Messaging integration.
+- Push permission check and request flow.
+- Device FCM registration.
+- FCM token stored as pardarshi_fcm_token.
+- Token sent to the backend push subscription API.
+- Push notification badge, sound, and alert presentation configured.
+- Push notification tap routes to the URL supplied in notification data.
+- Registration and registration error events are logged.m 
+
+Splash Screen plugin:
+- Launch duration: 3000 ms.
+- Automatic hide enabled.
+- White splash background.
+- Android resource name: splash.
+- Large indigo spinner.
+- Full screen and immersive modes enabled.
+
+Splash and app icon assets:
+- Android icon resource: @mipmap/ic_launcher
+- Android round icon: @mipmap/ic_launcher_round
+- Capacitor Assets icon/splash source: assets/logo.png
+- Configured icon name in build options: logo1
+
+6. NATIVE NAVIGATION AND SECURITY BEHAVIOR
+
+native-navigation.js is active only on Capacitor native platforms.
+It:
+- Defines and validates allowed in-app routes.
+- Supports dynamic single-segment parameters such as :parameter.
+- Hides disallowed native pages while routing is being validated.
+- Routes same-origin allowed links through the WebView.
+- Opens disallowed HTTP/HTTPS URLs using the Browser plugin.
+- Intercepts links, GET forms, window.open, history push/replace, popstate, and startup URLs.
+- Prevents unsupported external navigation from remaining inside the WebView.
+- Handles Android app launch URLs and appUrlOpen events.
+- Restores deep-link token and org values into localStorage.
+- Reuses saved FCM tokens after deep-link opens.
+- Routes application startup to /mobile-start when no valid native destination exists.
+
+native-page-config.js defines the in-app route allowlist.
+
+native-bridge.js:
+- Runs only on native platforms.
+- Checks and requests push notification permissions.
+- Registers for Firebase push notifications.
+- Stores FCM tokens locally.
+- Synchronizes guest/org and FCM details with:
+  POST https://pardarshi-server-1.onrender.com/api/push/subscribe
+- Handles push notification taps and native navigation.
+
+7. ANDROID PROJECT DETAILS
+
+Android package: com.pardarshi.app
+Namespace: com.pardarshi.app
+Min SDK: 24
+Compile SDK: 36
+Target SDK: 36
+Main Activity: com.pardarshi.app.MainActivity
+Main Activity extends Capacitor BridgeActivity.
+Launch mode: singleTask
+Configuration changes include orientation, keyboard, screen size, locale,
+smallest screen size, screen layout, and UI mode.
+
+Android permissions:
+- INTERNET
+- POST_NOTIFICATIONS
+- RECORD_AUDIO
+- MODIFY_AUDIO_SETTINGS
+
+Deep linking:
+- Android launcher intent.
+- HTTPS app links for host pardarshi.online.
+- App Link auto-verification is enabled.
+- Asset Links verification depends on /.well-known/assetlinks.json existing on the domain.
+
+Firebase:
+- google-services.json is present in android/app.
+- Google Services plugin is applied for Firebase.
+- Firebase Messaging dependency: com.google.messaging:firebase-messaging:23.3.1.
+- Push notification default icon: drawable/logo.
+
+Android build:
+- Android Gradle Plugin: 8.13.0
+- Google Services Plugin: 4.4.4 and 4.4.0 dependencies are listed.
+- Release minification: false.
+- androidx/core-splashscreen: 1.2.0.
+- Test support: JUnit 4.13.2 and AndroidX Espresso/JUnit libraries.
+- Main plugin modules are generated in capacitor.settings.gradle and
+  app/capacitor.build.gradle.
+
+File sharing/providers:
+- AndroidX FileProvider authority uses the applicationId:
+  ${applicationId}.fileprovider.
+- external-path and cache-path are declared for file access.
+
+8. PWA AND WEB ASSETS
+
+manifest.json:
+- Name: PARDARSHI
+- Short name: Pardarshi
+- Start URL: /
+- Display: standalone
+- Theme color: #3b82f6
+- Background color: #ffffff
+- 192x192 and 512x512 PNG icons use /logo-1.png.
+
+sw.js:
+- Handles push notification background events.
+- Reads notification title, body, URL, and icon data.
+- Shows notification badge, icon, vibration, and requireInteraction options.
+- Opens or focuses the target URL when the notification is clicked.
+
+PWA registration is not a universal top-level implementation; it is referenced or
+registered in individual page/script sections where present.
+
+9. DEPLOYMENT CONFIGURATION
+
+vercel.json:
+- cleanUrls: false
+- trailingSlash: false
+- Vercel rewrites map friendly native/contributor routes to their HTML files.
+- HTML responses use Cache-Control: no-cache, must-revalidate.
+- robots.txt and sitemap.xml are present for web indexing.
+- The static frontend can be served separately from the Node/Render backend.
+
+10. PRIMARY NATIVE/WEB DATA CONNECTIONS
+
+Backend base URL:
+- https://pardarshi-server-1.onrender.com
+
+Observed API areas:
+- /api/auth/login
+- /api/auth/send-otp
+- /api/auth/verify-otp
+- /api/auth/register
+- /api/auth/reset-password
+- /api/push/subscribe
+- Organization, project, form, transaction, report, and support API calls.
+
+Realtime systems:
+- Socket.IO support for public reports and support chat.
+- WebSocket for the AI assistant audio/text stream.
+
+Browser storage:
+- localStorage is used for authentication, organization selection, guest identity,
+  organization slug, push tokens, and cached UI/application state.
+- sessionStorage is used for native launch URL deduplication.
+
+11. KEY SOURCE AND BUILD DIRECTORIES
+
+- Root HTML pages: Public pages and PWA entry points.
+- pardarshi-page/: Organization/admin dashboard pages and scripts/styles.
+- contributer-page/: Contributor organization, project, support, and AI pages.
+- android/: Native Capacitor Android project.
+- android/app/src/main/: Android manifest, Java MainActivity, resources, and assets.
+- www/: Generated/static web assets synchronized for Capacitor.
+- assets/: Distribution logo and Pardarshi APK.
+- images/: Frontend image documentation/support files.
+- node_modules: Installed Capacitor dependencies when present locally.
+
+12. TESTING AND PACKAGE STATUS
+
+No frontend test script is currently implemented; package.json's test script exits
+with "Error: no test specified".
+Android unit and instrumented example test source files are present.
+Google Services integration is configured for push notifications.
+
+13. CONFIGURATION NOTES
+
+- The production server URL and backend URL are separate values.
+- Native route restrictions do not replace server-side authorization.
+- Push notification delivery requires the Android app to be registered with Firebase,
+  google-services configuration to be valid, and notification permission to be granted.
+- Android 12+ notification permission is handled as a runtime check/request.
+- External links are intentionally sent to the Browser plugin in native mode.
+- Deep linking requires both Android intent configuration and domain Asset Links setup.
+- The frontend can operate as a static PWA/web site independently of the APK.
+
+End of summary.
