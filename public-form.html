@@ -3,6 +3,7 @@
 <head>
     <script src="/native-page-config.js"></script>
     <script src="/native-navigation.js"></script>
+    <script src="/pardarshi-page/script/public-data-cache.js" defer></script>
     <meta charset="UTF-8">
     <meta name="robots" content="noindex, follow">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -377,26 +378,33 @@
         // --- 1. FETCH DATA FROM SERVER ---
         async function fetchFormDetails(slug) {
             try {
-                const res = await fetch(`${BASE_URL}/api/forms/public/${slug}`);
-                const result = await res.json();
+                let hasRenderedForm = false;
+                await window.PardarshiDataCache.load(
+                    `${BASE_URL}/api/forms/public/${slug}`,
+                    {},
+                    result => {
+                        if (hasRenderedForm) return;
+                        if (!result.success) {
+                            document.getElementById('loading-screen').innerHTML = `<h3 style="color:red;">${result.error || 'Form not found or inactive'}</h3>`;
+                            return;
+                        }
 
-                if (result.success) {
-                    currentFormId = result.form.form_id;
-                    if (result.form.thank_you_message) {
-                        thankYouMessage = result.form.thank_you_message;
-                        sessionStorage.setItem('pardarshi_thank_you_msg', thankYouMessage);
+                        hasRenderedForm = true;
+                        currentFormId = result.form.form_id;
+                        if (result.form.thank_you_message) {
+                            thankYouMessage = result.form.thank_you_message;
+                            sessionStorage.setItem('pardarshi_thank_you_msg', thankYouMessage);
+                        }
+
+                        renderOrgProfile(result.organization);
+                        renderProjectDescription(result.form.description);
+                        renderFormHeader(result.form);
+                        renderFormFields(result.fields);
+
+                        document.getElementById('loading-screen').style.display = 'none';
+                        document.getElementById('main-content').style.display = 'block';
                     }
-                    
-                    renderOrgProfile(result.organization);
-                    renderProjectDescription(result.form.description);
-                    renderFormHeader(result.form);
-                    renderFormFields(result.fields);
-
-                    document.getElementById('loading-screen').style.display = 'none';
-                    document.getElementById('main-content').style.display = 'block';
-                } else {
-                    document.getElementById('loading-screen').innerHTML = `<h3 style="color:red;">${result.error || 'Form not found or inactive'}</h3>`;
-                }
+                );
             } catch (err) {
                 document.getElementById('loading-screen').innerHTML = `<h3 style="color:red;">Error connecting to server.</h3>`;
             }

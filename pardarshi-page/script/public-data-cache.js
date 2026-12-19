@@ -94,7 +94,12 @@
         const request = (async () => {
             const response = await window.fetch(url, Object.assign({}, options, { cache: 'no-store' }));
             const value = await response.json();
-            if (value && value.success === true) await write(url, options, value);
+            if (value && value.success === true) {
+                const cached = await read(url, options);
+                if (JSON.stringify(value) !== JSON.stringify(cached)) {
+                    await write(url, options, value);
+                }
+            }
             return value;
         })();
         inFlight.set(key, request);
